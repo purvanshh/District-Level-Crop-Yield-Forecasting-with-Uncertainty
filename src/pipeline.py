@@ -17,7 +17,12 @@ from src.data_audit import load_raw_data, build_panel, validate_data, generate_q
 from src.feature_engineering import engineer_features
 from src.models import train_all_models
 from src.evaluation import (
-    evaluate_model, analyze_uncertainty_by_group, generate_evaluation_report,
+    evaluate_model,
+    analyze_uncertainty_by_group,
+    analyze_error_by_yield_decile,
+    analyze_low_data_regimes,
+    interval_reliability_by_width_bin,
+    generate_evaluation_report,
 )
 from src.interpretability import (
     compute_shap_values, global_feature_importance, analyze_risk_drivers,
@@ -40,23 +45,29 @@ def _prepare_train_test(
     df_clean = df[mask].copy()
 
     # Fill remaining NaNs with column medians (for features like yield_lag2
-    # which may be NaN for the second year in each group)
-    for col in feature_cols:
-        if df_clean[col].isna().any():
-            df_clean[col] = df_clean[col].fillna(df_clean[col].median())
-
     train_mask = df_clean["year"] <= TEMPORAL_SPLIT_YEAR
     test_mask = df_clean["year"] > TEMPORAL_SPLIT_YEAR
 
-    df_train = df_clean[train_mask]
-    df_test = df_clean[test_mask]
+    df_train = df_clean[train_mask].copy()
+    df_test = df_clean[test_mask].copy()
+
+    # Fit imputation statistics on TRAIN ONLY to avoid leakage from test period.
+    train_medians = {}
+    for col in feature_cols:
+        train_medians[col] = df_train[col].median()
+        if pd.isna(train_medians[col]):
+            train_medians[col] = 0.0
+        if df_train[col].isna().any():
+            df_train[col] = df_train[col].fillna(train_medians[col])
+        if df_test[col].isna().any():
+            df_test[col] = df_test[col].fillna(train_medians[col])
 
     X_train = df_train[feature_cols].values
     y_train = df_train[target].values
     X_test = df_test[feature_cols].values
     y_test = df_test[target].values
 
-    return X_train, y_train, X_test, y_test, df_train, df_test
+    return X_train, y_train, X_test, y_test, df_train, df_test, train_medians
 
 
 def run_pipeline():
@@ -99,19 +110,19 @@ def run_pipeline():
     for f in feature_cols:
         print(f"    - {f}")
 
-    # Add helper column for decision support
-    hist_years = (
-        df_features.groupby(["district", "crop", "season"])["year"]
-        .transform("count")
-    )
-    df_features["_n_historical_years"] = hist_years
+    # Add helper column for decision support: history available BEFORE current row.
+    # Using total group count would leak future availability.
+    df_features = df_features.sort_values(["district", "crop", "season", "year"]).copy()
+    df_features["_n_historical_years"] = df_features.groupby(
+        ["district", "crop", "season"]
+    ).cumcount()
 
     # === STEP 3: Train/Test Split & Modeling ===
     print("\n" + "=" * 60)
     print("STEP 3: Modeling with Uncertainty")
     print("=" * 60)
 
-    X_train, y_train, X_test, y_test, df_train, df_test = _prepare_train_test(
+    X_train, y_train, X_test, y_test, df_train, df_test, train_medians = _prepare_train_test(
         df_features, feature_cols
     )
     print(f"  Train: {len(X_train)} samples (years ≤ {TEMPORAL_SPLIT_YEAR})")
@@ -147,11 +158,13 @@ def run_pipeline():
     # (PICP > 0.80) are safer than overconfident ones (PICP < 0.80), and
     # extreme MAPE disqualifies a model from practical use.
     def _model_score(m):
-        picp_gap = abs(m["picp_80"] - 0.80)
-        if m["picp_80"] < 0.80:
-            picp_gap *= 2  # penalize under-coverage (overconfident) more
-        mape_penalty = max(0, m["mape"] - 100) / 500
-        return picp_gap + mape_penalty
+        # Penalize under-coverage more than over-coverage.
+        under_cov = max(0.0, 0.80 - m["picp_80"]) * 2.5
+        over_cov = max(0.0, m["picp_80"] - 0.80) * 0.7
+        width_term = 0.3 * m["pinaw_80"]
+        point_term = 0.2 * (m["wape"] / 100.0)
+        mape_penalty = max(0.0, m["mape"] - 200.0) / 300.0
+        return under_cov + over_cov + width_term + point_term + mape_penalty
 
     best_name = min(all_metrics, key=_model_score)["model"]
     print(f"\n  Best model (balanced PICP + robustness): {best_name}")
@@ -161,7 +174,11 @@ def run_pipeline():
     best_result = all_results[best_key]
 
     season_analysis = None
+    crop_analysis = None
     district_analysis = None
+    decile_analysis = None
+    regime_analysis = None
+    reliability_analysis = None
     if "season" in df_test.columns:
         season_analysis = analyze_uncertainty_by_group(
             df_test.reset_index(drop=True), best_result, "season"
@@ -169,17 +186,89 @@ def run_pipeline():
         print("\n  Uncertainty by Season:")
         print(season_analysis.to_string())
 
+    if "crop" in df_test.columns:
+        crop_analysis = analyze_uncertainty_by_group(
+            df_test.reset_index(drop=True), best_result, "crop"
+        )
+
     if "district" in df_test.columns:
         district_analysis = analyze_uncertainty_by_group(
             df_test.reset_index(drop=True), best_result, "district"
         )
 
+    decile_analysis = analyze_error_by_yield_decile(
+        df_test.reset_index(drop=True), best_result
+    )
+    regime_analysis = analyze_low_data_regimes(
+        df_test.reset_index(drop=True), best_result, history_col="_n_historical_years"
+    )
+    reliability_analysis = interval_reliability_by_width_bin(
+        df_test.reset_index(drop=True), best_result
+    )
+
     eval_report = generate_evaluation_report(
-        all_metrics, season_analysis, district_analysis
+        all_metrics,
+        season_analysis,
+        district_analysis,
+        crop_analysis=crop_analysis,
+        decile_analysis=decile_analysis,
+        regime_analysis=regime_analysis,
+        reliability_analysis=reliability_analysis,
     )
     eval_path = OUTPUT_DIR / "evaluation_report.md"
     eval_path.write_text(eval_report)
     print(f"\n  Evaluation report: {eval_path}")
+
+    # Stress tests: quantify sensitivity to partial feature outages.
+    stress_rows = []
+    baseline_metrics = evaluate_model(y_test, best_result)
+    stress_rows.append({
+        "scenario": "baseline",
+        "rmse": baseline_metrics["rmse"],
+        "mae": baseline_metrics["mae"],
+        "picp_80": baseline_metrics["picp_80"],
+        "pinaw_80": baseline_metrics["pinaw_80"],
+    })
+
+    feature_index = {f: i for i, f in enumerate(feature_cols)}
+
+    def _run_stress(name: str, cols_to_reset: list[str]):
+        X_mod = X_test.copy()
+        for c in cols_to_reset:
+            if c in feature_index:
+                X_mod[:, feature_index[c]] = train_medians.get(c, 0.0)
+        result_mod = models[best_key].predict(X_mod)
+        m = evaluate_model(y_test, result_mod)
+        stress_rows.append({
+            "scenario": name,
+            "rmse": m["rmse"],
+            "mae": m["mae"],
+            "picp_80": m["picp_80"],
+            "pinaw_80": m["pinaw_80"],
+        })
+
+    weather_cols = [
+        "temperature", "precipitation", "humidity",
+        "temperature_anomaly", "precipitation_anomaly", "humidity_anomaly",
+        "temperature_zscore", "precipitation_zscore", "humidity_zscore",
+        "temp_x_precip", "temp_x_humidity", "aridity_index",
+    ]
+    lag_cols = ["yield_lag1", "yield_lag2", "yield_per_area_lag1", "yield_yoy_change"]
+
+    _run_stress("weather_features_missing", weather_cols)
+    _run_stress("lag_features_missing", lag_cols)
+
+    stress_df = pd.DataFrame(stress_rows)
+    stress_path = OUTPUT_DIR / "stress_test_report.md"
+    stress_text = [
+        "# Stress Test Report",
+        "",
+        "These scenarios simulate partial upstream data failure to quantify robustness.",
+        "",
+        stress_df.to_markdown(index=False),
+    ]
+    stress_path.write_text("\n".join(stress_text) + "\n")
+    print(f"  Stress test report: {stress_path}")
 
     # === STEP 5: Interpretability ===
     print("\n" + "=" * 60)
@@ -240,15 +329,18 @@ def run_pipeline():
     print("=" * 60)
 
     # Compute per-district coverage for confidence scoring
-    district_coverage = {}
+    district_stats = {}
     if district_analysis is not None:
         for dist in district_analysis.index:
-            district_coverage[dist] = float(district_analysis.loc[dist, "coverage"])
+            district_stats[dist] = {
+                "coverage": float(district_analysis.loc[dist, "coverage"]),
+                "n_samples": int(district_analysis.loc[dist, "n_samples"]),
+            }
 
     forecast_table = build_forecast_table(
         df_test.reset_index(drop=True),
         best_result,
-        district_coverage=district_coverage,
+        district_stats=district_stats,
     )
 
     forecast_csv_path = OUTPUT_DIR / "forecast_table.csv"

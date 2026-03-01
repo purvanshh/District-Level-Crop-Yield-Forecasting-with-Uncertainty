@@ -22,6 +22,28 @@
 ## Missingness
 - No missing values detected in core columns.
 
+## Schema & Key Integrity
+- Duplicate panel keys `(district, crop, season, year)`: 0
+- Schema signature:
+  - `district`: `str`
+  - `crop`: `str`
+  - `season`: `str`
+  - `soil_type`: `str`
+  - `year`: `int64`
+  - `area`: `int64`
+  - `yield`: `int64`
+  - `temperature`: `float64`
+  - `precipitation`: `float64`
+  - `humidity`: `float64`
+  - `yield_per_area`: `float64`
+
+## Impossible Values Checks
+- `negative_yield`: 0
+- `nonpositive_area`: 0
+- `humidity_out_of_bounds`: 0
+- `temperature_out_of_bounds`: 0
+- `precipitation_negative`: 0
+
 ## Year Gaps (Missing Years per District-Crop)
 - **AHMEDNAGAR** / Jowar: missing years [2005]
 - **AKOLA** / Jowar: missing years [1999, 2005, 2012, 2013, 2014]
@@ -79,6 +101,11 @@
 ## Distribution Shift (First Half vs Second Half)
 - First half (≤2005): mean=47,660.9, std=60,289.4
 - Second half: mean=49,740.3, std=66,714.4
+
+## Yearly Structural Break Signals
+- Year 1998 median yield/area shift +67.1%
+- Year 2007 median area shift -99.0%
+- Year 2008 median area shift +7009.8%
 
 ## Weather Variable Ranges
 - Temperature: 22.31°C – 32.0°C

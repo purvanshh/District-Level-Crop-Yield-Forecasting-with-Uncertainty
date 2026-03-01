@@ -98,6 +98,25 @@ def validate_data(panel: pd.DataFrame) -> dict:
     report["missing_values"] = missing[missing > 0].to_dict()
     report["missing_pct"] = (panel.isnull().mean() * 100).round(2).to_dict()
 
+    # Schema signature for basic schema-drift monitoring
+    report["schema_signature"] = {
+        col: str(dtype) for col, dtype in panel.dtypes.items()
+    }
+
+    # Duplicate key detection in panel index
+    key_cols = ["district", "crop", "season", "year"]
+    dup_keys = panel.duplicated(subset=key_cols).sum()
+    report["duplicate_panel_keys"] = int(dup_keys)
+
+    # Impossible value checks
+    report["impossible_values"] = {
+        "negative_yield": int((panel["yield"] < 0).sum()),
+        "nonpositive_area": int((panel["area"] <= 0).sum()),
+        "humidity_out_of_bounds": int(((panel["humidity"] < 0) | (panel["humidity"] > 100)).sum()),
+        "temperature_out_of_bounds": int(((panel["temperature"] < -10) | (panel["temperature"] > 60)).sum()),
+        "precipitation_negative": int((panel["precipitation"] < 0).sum()),
+    }
+
     # Year coverage per district-crop
     coverage = (
         panel.groupby(["district", "crop"])["year"]
@@ -162,6 +181,27 @@ def validate_data(panel: pd.DataFrame) -> dict:
         "second_half_std": round(second_half.std(), 1),
     }
 
+    # Year-over-year median shifts to detect structural breaks/reporting changes
+    by_year = panel.groupby("year").agg(
+        median_area=("area", "median"),
+        median_yield=("yield", "median"),
+        median_yield_per_area=("yield_per_area", "median"),
+    ).sort_index()
+    yoy = by_year.pct_change().replace([np.inf, -np.inf], np.nan)
+    drift_flags = []
+    for y in yoy.index:
+        area_change = yoy.loc[y, "median_area"]
+        ypa_change = yoy.loc[y, "median_yield_per_area"]
+        if pd.notna(area_change) and abs(area_change) > 0.5:
+            drift_flags.append(
+                f"Year {int(y)} median area shift {area_change:+.1%}"
+            )
+        if pd.notna(ypa_change) and abs(ypa_change) > 0.5:
+            drift_flags.append(
+                f"Year {int(y)} median yield/area shift {ypa_change:+.1%}"
+            )
+    report["yearly_structural_break_flags"] = drift_flags
+
     # Weather variable ranges (sanity checks)
     for col in ["temperature", "precipitation", "humidity"]:
         report[f"{col}_range"] = (
@@ -209,6 +249,16 @@ def generate_quality_report(report: dict, output_path: Path = None) -> str:
     else:
         lines.append("- No missing values detected in core columns.")
 
+    lines += ["", "## Schema & Key Integrity"]
+    lines.append(f"- Duplicate panel keys `(district, crop, season, year)`: {report['duplicate_panel_keys']}")
+    lines.append("- Schema signature:")
+    for col, dtype in report["schema_signature"].items():
+        lines.append(f"  - `{col}`: `{dtype}`")
+
+    lines += ["", "## Impossible Values Checks"]
+    for k, v in report["impossible_values"].items():
+        lines.append(f"- `{k}`: {v}")
+
     lines += ["", "## Year Gaps (Missing Years per District-Crop)"]
     if report["year_gaps"]:
         for gap in report["year_gaps"][:20]:
@@ -250,6 +300,13 @@ def generate_quality_report(report: dict, output_path: Path = None) -> str:
         f"mean={report['yield_distribution_shift']['second_half_mean']:,.1f}, "
         f"std={report['yield_distribution_shift']['second_half_std']:,.1f}",
     ]
+
+    lines += ["", "## Yearly Structural Break Signals"]
+    if report["yearly_structural_break_flags"]:
+        for msg in report["yearly_structural_break_flags"]:
+            lines.append(f"- {msg}")
+    else:
+        lines.append("- No major year-level structural break signals by median-change heuristic.")
 
     lines += [
         "", "## Weather Variable Ranges",

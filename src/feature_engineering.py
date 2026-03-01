@@ -38,10 +38,16 @@ def add_weather_anomalies(df: pd.DataFrame) -> pd.DataFrame:
     *than normal* for this district. A 25°C mean temperature is normal for
     Nagpur but anomalously cool for Solapur.
     """
+    # IMPORTANT: use only prior years for anomaly baselines to avoid
+    # temporal leakage (no future statistics in current-year features).
+    df = df.sort_values(["district", "year"]).copy()
     for col in ["temperature", "precipitation", "humidity"]:
-        district_mean = df.groupby("district")[col].transform("mean")
-        district_std = df.groupby("district")[col].transform("std")
-        district_std = district_std.replace(0, np.nan)
+        district_mean = df.groupby("district")[col].transform(
+            lambda x: x.shift(1).expanding().mean()
+        )
+        district_std = df.groupby("district")[col].transform(
+            lambda x: x.shift(1).expanding().std()
+        ).replace(0, np.nan)
 
         df[f"{col}_anomaly"] = df[col] - district_mean
         df[f"{col}_zscore"] = (df[col] - district_mean) / district_std
@@ -124,6 +130,30 @@ def add_temporal_features(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def add_structural_break_flags(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Flag abrupt year-over-year changes that often indicate reporting shifts,
+    unit changes, or one-off shocks rather than gradual agronomic variation.
+    """
+    df = df.sort_values(["district", "crop", "season", "year"]).copy()
+    group_key = ["district", "crop", "season"]
+
+    prev_area = df.groupby(group_key)["area"].shift(1)
+    prev_yield = df.groupby(group_key)["yield"].shift(1)
+
+    area_ratio = np.where(prev_area > 0, df["area"] / prev_area, np.nan)
+    yield_ratio = np.where(prev_yield > 0, df["yield"] / prev_yield, np.nan)
+
+    df["area_break_flag"] = (
+        (area_ratio >= 3.0) | (area_ratio <= (1.0 / 3.0))
+    ).astype(int)
+    df["yield_break_flag"] = (
+        (yield_ratio >= 3.0) | (yield_ratio <= (1.0 / 3.0))
+    ).astype(int)
+
+    return df
+
+
 def add_missingness_indicators(df: pd.DataFrame) -> pd.DataFrame:
     """
     Flags indicating where upstream data was missing or imputed.
@@ -133,8 +163,12 @@ def add_missingness_indicators(df: pd.DataFrame) -> pd.DataFrame:
     correlates with agricultural development. These flags let the model
     down-weight predictions where inputs are uncertain.
     """
-    for col in ["temperature", "precipitation", "humidity",
-                "yield_lag1", "yield_lag2"]:
+    for col in [
+        "temperature", "precipitation", "humidity",
+        "temperature_anomaly", "precipitation_anomaly", "humidity_anomaly",
+        "temperature_zscore", "precipitation_zscore", "humidity_zscore",
+        "yield_lag1", "yield_lag2",
+    ]:
         if col in df.columns:
             df[f"{col}_missing"] = df[col].isnull().astype(int)
 
@@ -168,6 +202,7 @@ def engineer_features(panel: pd.DataFrame) -> tuple[pd.DataFrame, dict, list]:
     df = add_weather_interactions(df)
     df = add_yield_trend_features(df)
     df = add_temporal_features(df)
+    df = add_structural_break_flags(df)
     df = add_missingness_indicators(df)
     df, encoders = encode_categoricals(df)
 
@@ -187,8 +222,12 @@ def engineer_features(panel: pd.DataFrame) -> tuple[pd.DataFrame, dict, list]:
         "yield_expanding_mean", "yield_expanding_std", "yield_cv",
         "yield_yoy_change",
         # Temporal
-        "year_normalized", "is_kharif",
+        "year_normalized",
+        # Structural break flags
+        "area_break_flag", "yield_break_flag",
         # Missingness
+        "temperature_zscore_missing", "precipitation_zscore_missing",
+        "humidity_zscore_missing",
         "yield_lag1_missing", "yield_lag2_missing",
     ]
 

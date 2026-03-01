@@ -4,21 +4,21 @@
 
 | Rank | Feature | Mean |SHAP| | Direction (mean SHAP) |
 |------|---------|-------------|----------------------|
-| 1 | area | 32496.0 | +3275.1 |
-| 2 | yield_expanding_mean | 6802.9 | -772.4 |
-| 3 | yield_per_area_lag1 | 3523.0 | +1115.3 |
-| 4 | yield_lag1 | 2409.1 | -750.6 |
-| 5 | yield_expanding_std | 2037.2 | +629.0 |
-| 6 | crop_encoded | 1275.2 | -156.2 |
-| 7 | yield_cv | 1138.0 | +1136.2 |
-| 8 | year_normalized | 1059.5 | -636.8 |
-| 9 | yield_yoy_change | 843.1 | -131.0 |
-| 10 | precipitation | 814.9 | +149.9 |
-| 11 | yield_lag2 | 764.7 | +18.8 |
-| 12 | temperature_anomaly | 628.1 | -43.4 |
-| 13 | district_encoded | 608.3 | +88.4 |
-| 14 | temperature | 587.8 | -131.0 |
-| 15 | precipitation_anomaly | 515.1 | +197.5 |
+| 1 | area | 28167.3 | +2207.0 |
+| 2 | yield_expanding_mean | 7028.5 | -68.6 |
+| 3 | yield_lag1 | 4063.1 | -758.0 |
+| 4 | yield_per_area_lag1 | 2835.7 | +721.5 |
+| 5 | yield_expanding_std | 2727.9 | +858.3 |
+| 6 | crop_encoded | 1601.0 | -189.7 |
+| 7 | yield_yoy_change | 1106.0 | -20.9 |
+| 8 | yield_cv | 960.1 | +867.2 |
+| 9 | year_normalized | 918.1 | -617.1 |
+| 10 | temperature_anomaly | 899.1 | -210.1 |
+| 11 | temperature_zscore | 612.2 | -66.3 |
+| 12 | yield_lag2 | 586.5 | -1.2 |
+| 13 | temperature | 576.5 | -35.9 |
+| 14 | precipitation_anomaly | 532.2 | +146.2 |
+| 15 | aridity_index | 440.0 | +88.4 |
 
 ## Downside Risk Drivers
 
@@ -26,45 +26,61 @@ Features most associated with low-yield outcomes (negative SHAP = pushes yield d
 
 | Feature | Mean SHAP (high-risk samples) |
 |---------|------------------------------|
-| year_normalized | -2978.2 |
-| crop_encoded | -787.4 |
-| temperature | -286.1 |
-| temperature_zscore | -201.1 |
-| humidity_zscore | -73.9 |
-| temperature_anomaly | -50.9 |
-| humidity_anomaly | -31.6 |
-| yield_lag2 | -24.6 |
-| soil_type_encoded | -18.3 |
-| yield_lag2_missing | -4.4 |
+| year_normalized | -2710.8 |
+| crop_encoded | -1182.9 |
+| temperature_anomaly | -362.7 |
+| yield_lag2 | -332.0 |
+| yield_per_area_lag1 | -281.1 |
+| humidity_anomaly | -176.7 |
+| humidity | -156.7 |
+| precipitation_zscore | -101.0 |
+| temperature_zscore | -49.3 |
+| temperature | -38.1 |
+
+## Grouped Importance (for correlated features)
+
+| group               |   mean_abs_shap |
+|:--------------------|----------------:|
+| Area                |        28167.3  |
+| Yield History       |        20103.1  |
+| Weather             |         4906.75 |
+| Categorical Context |         2095.35 |
+| Temporal            |          918.14 |
 
 ## Feature Importance by District
 
-- **AHMEDNAGAR**: area (75515.53), yield_expanding_mean (16232.35), yield_expanding_std (9790.94), year_normalized (6713.89), yield_cv (4645.86)
-- **AKOLA**: area (28556.7), yield_expanding_mean (5334.86), yield_per_area_lag1 (3564.35), yield_lag1 (2289.01), yield_cv (1221.09)
-- **AMRAVATI**: area (23407.43), yield_per_area_lag1 (5367.89), yield_expanding_mean (4690.49), yield_lag1 (3103.32), yield_cv (1268.68)
-- **AURANGABAD**: area (17924.48), yield_expanding_mean (5780.43), yield_per_area_lag1 (4331.45), yield_lag1 (2754.77), crop_encoded (2041.35)
-- **BEED**: area (53458.14), yield_expanding_mean (8605.03), yield_lag1 (2320.89), crop_encoded (1994.07), yield_per_area_lag1 (1848.19)
-- **BHANDARA**: area (25450.02), yield_expanding_mean (7522.72), yield_lag1 (1778.11), yield_per_area_lag1 (1271.9), yield_expanding_std (895.37)
-- **BULDHANA**: area (28178.34), yield_expanding_mean (6138.27), yield_per_area_lag1 (2713.28), yield_lag1 (2105.12), crop_encoded (1221.07)
-- **CHANDRAPUR**: area (23219.81), yield_expanding_mean (6248.42), yield_lag1 (2658.51), yield_per_area_lag1 (1572.28), yield_expanding_std (1035.17)
-- **DHULE**: area (26974.35), yield_expanding_mean (6246.15), yield_per_area_lag1 (4861.45), yield_lag1 (3200.87), temperature (2288.9)
-- **GADCHIROLI**: area (35887.07), yield_expanding_mean (9104.41), yield_lag1 (2274.99), yield_per_area_lag1 (1068.66), yield_expanding_std (628.55)
-- **GONDIA**: area (34688.81), yield_expanding_mean (8260.17), yield_lag1 (2303.5), yield_per_area_lag1 (1190.69), yield_expanding_std (789.54)
-- **HINGOLI**: area (23883.66), yield_expanding_mean (4010.47), yield_per_area_lag1 (3915.96), yield_lag1 (2325.8), crop_encoded (1516.79)
-- **JALGAON**: area (17921.49), yield_per_area_lag1 (5958.43), yield_expanding_mean (1771.24), yield_lag1 (1572.36), crop_encoded (1422.18)
-- **JALNA**: area (30204.62), yield_expanding_mean (3828.39), yield_per_area_lag1 (2823.15), yield_lag1 (1953.63), yield_expanding_std (1723.98)
-- **KOLHAPUR**: area (24908.84), yield_expanding_mean (7347.71), yield_per_area_lag1 (6621.88), yield_lag1 (1697.84), yield_expanding_std (1166.77)
-- **LATUR**: area (17095.46), yield_expanding_mean (6667.87), yield_per_area_lag1 (2438.93), yield_lag1 (2339.09), yield_expanding_std (1004.97)
-- **NAGPUR**: area (39346.04), yield_expanding_mean (5473.47), yield_per_area_lag1 (4375.82), yield_lag1 (2947.69), crop_encoded (2154.05)
-- **NANDED**: area (9372.02), yield_per_area_lag1 (3211.91), yield_expanding_mean (3177.69), yield_lag1 (2086.49), yield_expanding_std (1093.09)
-- **NANDURBAR**: area (21432.06), yield_expanding_mean (5156.9), yield_per_area_lag1 (4900.92), yield_lag1 (1663.48), yield_expanding_std (1075.82)
-- **NASHIK**: area (38892.49), yield_expanding_mean (11499.17), yield_expanding_std (5057.82), yield_per_area_lag1 (3950.07), yield_lag1 (3261.58)
-- **OSMANABAD**: area (40089.61), yield_expanding_mean (9959.32), yield_expanding_std (3144.95), yield_per_area_lag1 (2827.09), yield_lag1 (1673.92)
-- **PARBHANI**: area (44205.68), yield_expanding_mean (5995.63), yield_per_area_lag1 (2739.99), yield_lag1 (1826.91), crop_encoded (1215.38)
-- **PUNE**: area (41242.24), yield_expanding_mean (8928.11), yield_per_area_lag1 (4986.71), yield_expanding_std (4950.52), year_normalized (3772.39)
-- **SANGLI**: area (35953.11), yield_per_area_lag1 (4769.12), yield_expanding_mean (2816.48), yield_lag1 (2099.11), crop_encoded (1648.47)
-- **SATARA**: area (23680.4), yield_per_area_lag1 (4872.57), yield_expanding_mean (3822.43), yield_lag1 (3150.87), district_encoded (1687.03)
-- **SOLAPUR**: area (62742.13), yield_expanding_mean (10219.83), yield_expanding_std (4847.04), year_normalized (4482.9), yield_lag1 (2893.85)
-- **WARDHA**: area (25023.3), yield_expanding_mean (6439.9), yield_per_area_lag1 (3230.47), yield_lag1 (2013.12), yield_expanding_std (824.85)
-- **WASHIM**: area (24686.1), yield_expanding_mean (7600.5), yield_lag1 (3101.89), yield_per_area_lag1 (2295.55), yield_lag2 (1025.62)
-- **YAVATMAL**: area (23590.8), yield_expanding_mean (6451.25), yield_lag1 (3018.62), yield_per_area_lag1 (2621.69), yield_lag2 (890.17)
+- **AHMEDNAGAR**: area (62165.48), yield_expanding_mean (18107.87), yield_expanding_std (11972.73), year_normalized (6064.19), yield_lag1 (5027.45)
+- **AKOLA**: area (24736.85), yield_expanding_mean (5341.58), yield_lag1 (3340.24), yield_per_area_lag1 (2932.07), yield_expanding_std (1172.72)
+- **AMRAVATI**: area (19308.29), yield_expanding_mean (4341.3), yield_lag1 (3901.76), yield_per_area_lag1 (3589.58), crop_encoded (1352.39)
+- **AURANGABAD**: area (17736.66), yield_expanding_mean (6982.49), yield_lag1 (3369.25), yield_per_area_lag1 (3133.5), crop_encoded (2461.97)
+- **BEED**: area (45012.72), yield_expanding_mean (11536.06), yield_lag1 (5305.43), crop_encoded (2813.01), yield_yoy_change (1820.93)
+- **BHANDARA**: area (21104.87), yield_expanding_mean (6370.75), yield_lag1 (4035.23), yield_expanding_std (2018.95), yield_per_area_lag1 (1031.73)
+- **BULDHANA**: area (24954.7), yield_expanding_mean (5690.87), yield_lag1 (4310.29), yield_per_area_lag1 (2223.38), crop_encoded (1567.31)
+- **CHANDRAPUR**: area (20399.59), yield_expanding_mean (5705.8), yield_lag1 (4054.72), yield_expanding_std (1359.25), yield_per_area_lag1 (1319.53)
+- **DHULE**: area (23461.08), yield_expanding_mean (7119.39), yield_lag1 (5572.09), yield_per_area_lag1 (3863.46), crop_encoded (2311.96)
+- **GADCHIROLI**: area (30519.29), yield_expanding_mean (9659.52), yield_lag1 (4755.35), yield_expanding_std (1891.22), yield_yoy_change (784.89)
+- **GONDIA**: area (30707.08), yield_expanding_mean (8945.29), yield_lag1 (4835.33), yield_per_area_lag1 (1062.11), yield_yoy_change (954.05)
+- **HINGOLI**: area (20257.48), yield_lag1 (3381.9), yield_expanding_mean (3310.72), yield_per_area_lag1 (2815.36), crop_encoded (1934.29)
+- **JALGAON**: area (17442.32), yield_per_area_lag1 (5029.45), yield_lag1 (1975.32), crop_encoded (1224.94), yield_expanding_mean (997.51)
+- **JALNA**: area (28222.71), yield_expanding_mean (4165.98), yield_lag1 (3117.34), yield_per_area_lag1 (2024.59), crop_encoded (1612.86)
+- **KOLHAPUR**: area (21184.49), yield_per_area_lag1 (5807.52), yield_expanding_mean (5691.29), yield_lag1 (2801.55), yield_expanding_std (2123.35)
+- **LATUR**: area (14965.7), yield_expanding_mean (5649.66), yield_lag1 (3186.41), yield_per_area_lag1 (2325.51), yield_expanding_std (1868.01)
+- **NAGPUR**: area (35394.91), yield_expanding_mean (5459.84), yield_lag1 (5278.11), crop_encoded (3278.14), yield_per_area_lag1 (2868.2)
+- **NANDED**: area (6730.82), yield_lag1 (3005.41), yield_per_area_lag1 (2864.21), yield_expanding_mean (2338.36), yield_expanding_std (1613.73)
+- **NANDURBAR**: area (19184.28), yield_expanding_mean (4747.96), yield_per_area_lag1 (3817.27), yield_lag1 (2498.28), crop_encoded (1282.04)
+- **NASHIK**: area (33569.8), yield_expanding_mean (11794.3), yield_expanding_std (7637.65), yield_lag1 (5264.98), yield_per_area_lag1 (2772.45)
+- **OSMANABAD**: area (35012.47), yield_expanding_mean (10377.82), yield_expanding_std (5251.49), yield_lag1 (4433.25), yield_per_area_lag1 (2556.31)
+- **PARBHANI**: area (38057.18), yield_expanding_mean (7592.85), yield_lag1 (4711.93), yield_per_area_lag1 (2365.75), crop_encoded (1507.48)
+- **PUNE**: area (34572.32), yield_expanding_mean (9887.72), yield_expanding_std (7255.36), yield_lag1 (4628.41), yield_per_area_lag1 (3659.86)
+- **SANGLI**: area (31281.09), yield_per_area_lag1 (4220.87), yield_lag1 (3250.06), yield_expanding_mean (2522.98), crop_encoded (2011.03)
+- **SATARA**: area (19777.05), yield_lag1 (4270.64), yield_expanding_mean (3898.72), yield_per_area_lag1 (3848.83), crop_encoded (2362.08)
+- **SOLAPUR**: area (55164.59), yield_expanding_mean (9738.81), yield_expanding_std (9237.83), yield_lag1 (5738.12), year_normalized (3439.3)
+- **WARDHA**: area (22603.14), yield_expanding_mean (6566.78), yield_lag1 (2662.9), yield_per_area_lag1 (2579.51), yield_expanding_std (1385.82)
+- **WASHIM**: area (21593.6), yield_expanding_mean (7787.31), yield_lag1 (4610.67), yield_per_area_lag1 (1997.75), yield_expanding_std (1497.1)
+- **YAVATMAL**: area (19288.36), yield_expanding_mean (7098.8), yield_lag1 (3831.91), yield_per_area_lag1 (2211.71), yield_expanding_std (1459.7)
+
+## SHAP Caveats
+
+- Correlated predictors (for example `yield_lag1`, `yield_expanding_mean`, `yield_per_area_lag1`) share attribution mass; feature-level rankings can swap without changing model behavior.
+- Label-encoded categoricals are suitable for tree SHAP, but encoded values should not be interpreted as ordinal effects.
+- SHAP explains model behavior, not causal agronomy. Use explanations as diagnostics, not policy conclusions.

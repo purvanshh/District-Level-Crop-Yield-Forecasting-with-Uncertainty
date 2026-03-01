@@ -225,6 +225,33 @@ def generate_interpretability_report(
                 f"| {row['feature']} | {row['mean_shap_high_risk']:.1f} |"
             )
 
+    if not importance.empty:
+        # Group-level importance reduces false precision when features are correlated.
+        def _feature_group(name: str) -> str:
+            if "lag" in name or "yield_" in name:
+                return "Yield History"
+            if "temperature" in name or "precipitation" in name or "humidity" in name or "aridity" in name or "temp_x_" in name:
+                return "Weather"
+            if "district" in name or "crop" in name or "season" in name or "soil" in name:
+                return "Categorical Context"
+            if "year" in name:
+                return "Temporal"
+            if "missing" in name or "break_flag" in name:
+                return "Data Quality Flags"
+            if name == "area":
+                return "Area"
+            return "Other"
+
+        grouped = importance.copy()
+        grouped["group"] = grouped["feature"].map(_feature_group)
+        grouped_table = (
+            grouped.groupby("group", as_index=False)["mean_abs_shap"]
+            .sum()
+            .sort_values("mean_abs_shap", ascending=False)
+        )
+        lines += ["", "## Grouped Importance (for correlated features)", ""]
+        lines.append(grouped_table.to_markdown(index=False))
+
     lines += ["", "## Feature Importance by District", ""]
     if district_comparison:
         for dist, feats in sorted(district_comparison.items()):
@@ -232,5 +259,18 @@ def generate_interpretability_report(
             lines.append(f"- **{dist}**: {feat_str}")
     else:
         lines.append("District comparison not available.")
+
+    lines += [
+        "",
+        "## SHAP Caveats",
+        "",
+        "- Correlated predictors (for example `yield_lag1`, `yield_expanding_mean`, "
+        "`yield_per_area_lag1`) share attribution mass; feature-level rankings can "
+        "swap without changing model behavior.",
+        "- Label-encoded categoricals are suitable for tree SHAP, but encoded values "
+        "should not be interpreted as ordinal effects.",
+        "- SHAP explains model behavior, not causal agronomy. Use explanations as "
+        "diagnostics, not policy conclusions.",
+    ]
 
     return "\n".join(lines) + "\n"

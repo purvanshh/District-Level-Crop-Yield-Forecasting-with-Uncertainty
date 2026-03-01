@@ -20,9 +20,12 @@ from src.models import PredictionResult
 def _confidence_level(
     n_historical_years: int,
     has_lag_data: bool,
-    weather_anomaly_zscore: float,
+    max_weather_anomaly_zscore: float,
     model_coverage_for_district: float,
-) -> str:
+    district_eval_samples: int,
+    interval_ratio: float,
+    has_structural_break_flag: bool,
+) -> tuple[str, float]:
     """
     Assign a confidence level to each prediction based on data quality signals.
 
@@ -33,7 +36,20 @@ def _confidence_level(
     LOW: Limited history, missing key features, extreme weather conditions,
          or model has performed poorly for this district.
     """
-    score = 0.0
+    # Hard guardrails first: these conditions imply forecasts should be treated
+    # as low-trust regardless of other signals.
+    if n_historical_years < 4:
+        return "LOW", 0.0
+    if district_eval_samples < 5:
+        return "LOW", 0.0
+    if model_coverage_for_district < 0.5:
+        return "LOW", 0.0
+    if interval_ratio > 1.5:
+        return "LOW", 0.0
+    if has_structural_break_flag:
+        return "LOW", 0.0
+
+    score = 0.0  # score in [0, 1]
 
     if n_historical_years >= 10:
         score += 0.3
@@ -41,11 +57,11 @@ def _confidence_level(
         score += 0.15
 
     if has_lag_data:
-        score += 0.2
+        score += 0.15
 
-    if abs(weather_anomaly_zscore) < 1.0:
-        score += 0.25
-    elif abs(weather_anomaly_zscore) < 2.0:
+    if abs(max_weather_anomaly_zscore) < 1.0:
+        score += 0.2
+    elif abs(max_weather_anomaly_zscore) < 2.0:
         score += 0.1
 
     if model_coverage_for_district >= 0.7:
@@ -53,21 +69,30 @@ def _confidence_level(
     elif model_coverage_for_district >= 0.5:
         score += 0.1
 
-    if score >= 0.7:
-        return "HIGH"
+    if interval_ratio < 0.6:
+        score += 0.1
+    elif interval_ratio < 1.0:
+        score += 0.05
+
+    if score >= 0.75:
+        return "HIGH", score
     elif score >= 0.4:
-        return "MEDIUM"
+        return "MEDIUM", score
     else:
-        return "LOW"
+        return "LOW", score
 
 
 def _generate_notes(
     confidence: str,
-    weather_anomaly_zscore: float,
+    max_weather_anomaly_zscore: float,
     n_historical_years: int,
     has_lag_data: bool,
     interval_width: float,
     median_yield: float,
+    model_coverage_for_district: float,
+    district_eval_samples: int,
+    has_structural_break_flag: bool,
+    interval_ratio: float,
 ) -> list[str]:
     """Generate contextual notes for a prediction."""
     notes = []
@@ -78,11 +103,12 @@ def _generate_notes(
             "Use with caution and cross-reference with local intelligence."
         )
 
-    if abs(weather_anomaly_zscore) > 2.0:
-        direction = "above" if weather_anomaly_zscore > 0 else "below"
+    if abs(max_weather_anomaly_zscore) > 2.0:
+        direction = "above" if max_weather_anomaly_zscore > 0 else "below"
         notes.append(
-            f"Extreme weather anomaly detected: temperature is {abs(weather_anomaly_zscore):.1f} "
-            f"std devs {direction} the district's historical average. "
+            f"Extreme weather anomaly detected: weather is {abs(max_weather_anomaly_zscore):.1f} "
+            f"std devs {direction} historical district norms (max across temperature/"
+            "precipitation/humidity). "
             "Model reliability degrades under out-of-distribution conditions."
         )
 
@@ -98,8 +124,26 @@ def _generate_notes(
             "district-crop combination. Predictions for sparse series are less stable."
         )
 
+    if district_eval_samples < 5:
+        notes.append(
+            f"District reliability estimate is based on only {district_eval_samples} "
+            "test samples; coverage statistics are unstable."
+        )
+
+    if model_coverage_for_district < 0.7:
+        notes.append(
+            f"District-level historical coverage is {model_coverage_for_district:.0%}, "
+            "below the desired 80% target."
+        )
+
+    if has_structural_break_flag:
+        notes.append(
+            "Potential structural break in area/yield dynamics detected from abrupt "
+            "year-over-year changes. Forecast may reflect reporting shifts."
+        )
+
     # Wide interval relative to median
-    if median_yield > 0 and (interval_width / median_yield) > 1.0:
+    if median_yield > 0 and interval_ratio > 1.0:
         notes.append(
             "Prediction interval is very wide relative to the median forecast, "
             "indicating high structural uncertainty. Consider this a directional "
@@ -112,13 +156,13 @@ def _generate_notes(
 def build_forecast_table(
     df_test: pd.DataFrame,
     result: PredictionResult,
-    district_coverage: dict[str, float] | None = None,
+    district_stats: dict[str, dict[str, float]] | None = None,
 ) -> pd.DataFrame:
     """
     Build a structured forecast table with confidence qualifiers.
     """
-    if district_coverage is None:
-        district_coverage = {}
+    if district_stats is None:
+        district_stats = {}
 
     forecasts = []
     for i in range(len(df_test)):
@@ -127,30 +171,46 @@ def build_forecast_table(
         interval_width = q90 - q10
 
         dist = row.get("district", "unknown")
-        coverage = district_coverage.get(dist, 0.5)
+        dist_info = district_stats.get(dist, {})
+        coverage = float(dist_info.get("coverage", 0.5))
+        dist_n = int(dist_info.get("n_samples", 0))
 
-        temp_zscore = row.get("temperature_zscore", 0.0)
-        if pd.isna(temp_zscore):
-            temp_zscore = 0.0
+        z_candidates = []
+        for z_col in ["temperature_zscore", "precipitation_zscore", "humidity_zscore"]:
+            z = row.get(z_col, np.nan)
+            if not pd.isna(z):
+                z_candidates.append(abs(float(z)))
+        max_weather_zscore = max(z_candidates) if z_candidates else 0.0
 
         # Count historical years for this district-crop-season
         n_hist = row.get("_n_historical_years", 5)
         has_lag = not pd.isna(row.get("yield_lag1", np.nan))
+        has_break_flag = bool(
+            row.get("area_break_flag", 0) == 1 or row.get("yield_break_flag", 0) == 1
+        )
+        interval_ratio = (interval_width / max(abs(q50), 1.0))
 
-        confidence = _confidence_level(
+        confidence, confidence_score = _confidence_level(
             n_historical_years=int(n_hist),
             has_lag_data=has_lag,
-            weather_anomaly_zscore=float(temp_zscore),
+            max_weather_anomaly_zscore=float(max_weather_zscore),
             model_coverage_for_district=coverage,
+            district_eval_samples=dist_n,
+            interval_ratio=float(interval_ratio),
+            has_structural_break_flag=has_break_flag,
         )
 
         notes = _generate_notes(
             confidence=confidence,
-            weather_anomaly_zscore=float(temp_zscore),
+            max_weather_anomaly_zscore=float(max_weather_zscore),
             n_historical_years=int(n_hist),
             has_lag_data=has_lag,
             interval_width=interval_width,
             median_yield=q50,
+            model_coverage_for_district=coverage,
+            district_eval_samples=dist_n,
+            has_structural_break_flag=has_break_flag,
+            interval_ratio=float(interval_ratio),
         )
 
         forecasts.append({
@@ -163,7 +223,10 @@ def build_forecast_table(
             "forecast_median": round(q50, 0),
             "forecast_upper_90pct": round(q90, 0),
             "interval_width": round(interval_width, 0),
+            "interval_ratio": round(interval_ratio, 2),
+            "confidence_score": round(confidence_score * 100, 1),
             "confidence": confidence,
+            "do_not_use_without_manual_review": confidence == "LOW",
             "notes": " | ".join(notes) if notes else "No flags.",
         })
 
@@ -192,7 +255,9 @@ def generate_decision_report(
         "- **Forecast Median**: Best single-point estimate of yield",
         "- **Lower (10th pct)**: Downside scenario — yield is unlikely to fall below this",
         "- **Upper (90th pct)**: Upside scenario — yield is unlikely to exceed this",
-        "- **Confidence**: HIGH / MEDIUM / LOW based on data quality and model reliability",
+        "- **Interval Ratio**: (q90-q10)/median; high values indicate weak precision",
+        "- **Confidence Score**: 0–100 heuristic from data depth, calibration, and stability checks",
+        "- **Confidence**: HIGH / MEDIUM / LOW based on transparent guardrails",
         "- **Notes**: Specific flags about data quality or model limitations",
         "",
         "**This is NOT a guarantee.** These forecasts reflect historical patterns. "
@@ -217,7 +282,8 @@ def generate_decision_report(
     cols = [
         "district", "crop", "season", "year",
         "forecast_lower_10pct", "forecast_median", "forecast_upper_90pct",
-        "confidence",
+        "interval_ratio", "confidence_score", "confidence",
+        "do_not_use_without_manual_review",
     ]
     if "actual_yield" in forecast_table.columns:
         cols.insert(4, "actual_yield")
@@ -226,10 +292,24 @@ def generate_decision_report(
 
     # Flag high-risk items
     low_conf = forecast_table[forecast_table["confidence"] == "LOW"]
+    med_conf = forecast_table[forecast_table["confidence"] == "MEDIUM"]
+
+    if len(med_conf) > 0:
+        lines += [
+            "", "---", "",
+            "## Medium-Confidence Forecasts — Use With Caution",
+            "",
+        ]
+        for _, row in med_conf.iterrows():
+            lines.append(
+                f"- **{row['district']}** / {row['crop']} / {row['season']} {row['year']}: "
+                f"{row['notes']}"
+            )
+
     if len(low_conf) > 0:
         lines += [
             "", "---", "",
-            "## Low-Confidence Forecasts — Requires Manual Review",
+            "## Low-Confidence Forecasts — DO NOT USE WITHOUT MANUAL REVIEW",
             "",
         ]
         for _, row in low_conf.iterrows():
